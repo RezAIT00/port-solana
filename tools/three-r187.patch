@@ -1,0 +1,189 @@
+diff --git a/vendor/three/build/three.module.js b/vendor/three/build/three.module.js
+index 4dc5bce..104dcec 100644
+--- a/vendor/three/build/three.module.js
++++ b/vendor/three/build/three.module.js
+@@ -6367,8 +6367,6 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
+ 
+ 	const customDefines = generateDefines( defines );
+ 
+-	const program = gl.createProgram();
+-
+ 	let prefixVertex, prefixFragment;
+ 	let versionString = parameters.glslVersion ? '#version ' + parameters.glslVersion + '\n' : '';
+ 
+@@ -6774,28 +6772,24 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
+ 	// log( '*VERTEX*', vertexGlsl );
+ 	// log( '*FRAGMENT*', fragmentGlsl );
+ 
+-	const glVertexShader = WebGLShader( gl, gl.VERTEX_SHADER, vertexGlsl );
+-	const glFragmentShader = WebGLShader( gl, gl.FRAGMENT_SHADER, fragmentGlsl );
+-
+-	gl.attachShader( program, glVertexShader );
+-	gl.attachShader( program, glFragmentShader );
+-
+-	// Force a particular attribute to index 0.
+-
+-	if ( parameters.index0AttributeName !== undefined ) {
+-
+-		gl.bindAttribLocation( program, 0, parameters.index0AttributeName );
++	// Port Solana can link an exact source pair while procedural generation
++	// is still running. The attribute binding is part of that identity.
++	const attribute0 = parameters.index0AttributeName !== undefined ?
++		parameters.index0AttributeName : parameters.hasPositionAttribute === true ? 'position' : null;
++	const warm = renderer.takeLinkedProgram?.( vertexGlsl, fragmentGlsl, attribute0 );
++	const program = warm ? warm.program : gl.createProgram();
++	const glVertexShader = warm ? warm.vs : WebGLShader( gl, gl.VERTEX_SHADER, vertexGlsl );
++	const glFragmentShader = warm ? warm.fs : WebGLShader( gl, gl.FRAGMENT_SHADER, fragmentGlsl );
+ 
+-	} else if ( parameters.hasPositionAttribute === true ) {
++	if ( ! warm ) {
+ 
+-		// below avoids the "Attribute 0 is disabled" performance penalty
+-
+-		gl.bindAttribLocation( program, 0, 'position' );
++		gl.attachShader( program, glVertexShader );
++		gl.attachShader( program, glFragmentShader );
++		if ( attribute0 !== null ) gl.bindAttribLocation( program, 0, attribute0 );
++		gl.linkProgram( program );
+ 
+ 	}
+ 
+-	gl.linkProgram( program );
+-
+ 	function onFirstUse( self ) {
+ 
+ 		// check for link errors
+@@ -9202,7 +9196,22 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
+ 
+ 				_frustum = shadow.getFrustum( face );
+ 
+-				renderObject( scene, camera, shadowCamera, light, layers, this.type );
++				const batch = renderer.psShadowBatch;
++				if ( batch && batch.scene === scene && batch.eye === camera && this.type !== VSMShadowMap && shadowCamera.userData.psCascade !== undefined ) {
++
++					// The eye projection already walked this hierarchy once. Retain
++					// each caster and do the sun-frustum test separately per slice.
++					for ( let j = 0; j < batch.list.length; j ++ ) {
++
++						renderObject( batch.list[ j ], camera, shadowCamera, light, layers, this.type, batch );
++
++					}
++
++				} else {
++
++					renderObject( scene, camera, shadowCamera, light, layers, this.type );
++
++				}
+ 
+ 			}
+ 
+@@ -9362,7 +9371,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
+ 
+ 	}
+ 
+-	function renderObject( object, camera, shadowCamera, light, layers, type ) {
++	function renderObject( object, camera, shadowCamera, light, layers, type, batch ) {
+ 
+ 		if ( object.visible === false ) return;
+ 
+@@ -9372,6 +9381,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
+ 
+ 			if ( ( object.castShadow || ( object.receiveShadow && type === VSMShadowMap ) ) && ( ! object.frustumCulled || object.intersectsFrustum( _frustum ) ) ) {
+ 
++				if ( batch && ! batch.accept( object, shadowCamera.userData.psCascade ) ) return;
+ 				object.modelViewMatrix.multiplyMatrices( shadowCamera.matrixWorldInverse, object.matrixWorld );
+ 
+ 				const geometry = objects.update( object );
+@@ -9416,6 +9426,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
+ 
+ 		}
+ 
++		if ( batch ) return;
+ 		const children = object.children;
+ 
+ 		for ( let i = 0, l = children.length; i < l; i ++ ) {
+@@ -16945,6 +16956,13 @@ class WebGLRenderer {
+ 
+ 			_isContextLost = true;
+ 
++			// Port Solana, r187 integration. The old managers retain disposal
++			// listeners on live targets. Detach them while the expired context
++			// still owns the handles, before initGLContext replaces the managers.
++			textures.dispose();
++			objects.dispose();
++			geometries.dispose();
++
+ 		}
+ 
+ 		function onContextRestore( /* event */ ) {
+@@ -17348,18 +17366,28 @@ class WebGLRenderer {
+ 
+ 			return new Promise( ( resolve ) => {
+ 
++				// Port Solana shares a lighting permutation across many facade
++				// and lane materials. Poll pending programs only once per batch.
++				const pending = new Set();
++
+ 				function checkMaterialsReady() {
+ 
++					pending.clear();
+ 					materials.forEach( function ( material ) {
+ 
+ 						const materialProperties = properties.get( material );
+ 						const program = materialProperties.currentProgram;
+ 
++						if ( pending.has( program ) ) return;
+ 						if ( program === undefined || program.isReady() ) {
+ 
+ 							// stop waiting for materials that are ready to use or have been disposed
+ 							materials.delete( material );
+ 
++						} else {
++
++							pending.add( program );
++
+ 						}
+ 
+ 					} );
+@@ -17544,6 +17572,12 @@ class WebGLRenderer {
+ 
+ 			}
+ 
++			// Gather visible-branch casters before eye-frustum rejection. Objects
++			// outside the view can still cast shadows onto the receiving plane.
++			const batch = _this.psShadowBatch;
++			currentRenderList.psCasters = batch && batch.scene === scene && batch.eye === camera ? batch.list : null;
++			if ( currentRenderList.psCasters ) currentRenderList.psCasters.length = 0;
++
+ 			projectObject( scene, camera, 0, _this.sortObjects );
+ 
+ 			currentRenderList.finish();
+@@ -17696,6 +17730,11 @@ class WebGLRenderer {
+ 		function projectObject( object, camera, groupOrder, sortObjects ) {
+ 
+ 			if ( object.visible === false ) return;
++			if ( currentRenderList.psCasters && object.castShadow && ( object.isMesh || object.isLine || object.isPoints ) ) {
++
++				currentRenderList.psCasters.push( object );
++
++			}
+ 
+ 			const visible = object.layers.test( camera.layers );
+ 
+@@ -19441,6 +19480,16 @@ class WebGLRenderer {
+ 
+ 		};
+ 
++		// Port Solana: initialize the same cached buffers used by a real draw,
++		// without submitting a hidden scene or disturbing an active mesh VAO.
++		this.initGeometry = function ( object ) {
++
++			bindingStates.reset();
++			const geometry = objects.update( object );
++			if ( geometry.index !== null ) attributes.update( geometry.index, _gl.ELEMENT_ARRAY_BUFFER );
++
++		};
++
+ 		/**
+ 		 * Initializes the given texture. Useful for preloading a texture rather than waiting until first
+ 		 * render (which can cause noticeable lags due to decode and GPU upload overhead).

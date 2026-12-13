@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>City index · PORT SOLANA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081a22;color:#f4f5ec;font-family:"Segoe UI",sans-serif;padding:4.2vw}
+header{display:flex;align-items:center;gap:22px;padding-bottom:22px;border-bottom:1px solid #a3b8c0;margin-bottom:24px}
+header svg{height:72px;color:#c2f4ee}h1{font-weight:340;letter-spacing:.15em;font-size:34px;margin:0}
+small{font:14px Consolas,monospace;letter-spacing:.2em;color:#b0cacc;text-transform:uppercase}
+header small{margin-left:auto}main{display:grid;grid-template-columns:repeat(5,1fr);gap:0 24px}
+article{padding:24px 0 26px;min-height:204px;border-bottom:1px solid #234653}
+canvas{width:70px;height:70px;display:block;margin-bottom:14px}article small{letter-spacing:.16em;font-size:12px}
+h2{font-size:23px;font-weight:500;letter-spacing:.04em;margin:5px 0}p{margin:0;color:#c1d2d6;font-size:16px;line-height:1.45}
+footer{display:flex;justify-content:space-between;margin-top:26px}
+</style>
+<header><h1>PORT SOLANA</h1><small>10 000 CE &nbsp; / &nbsp; Commercial registry</small></header><main></main>
+<footer><small>Thirty registered marks</small><small>Meridian &nbsp; / &nbsp; Civic records</small></footer>
+<script type="module">
+import {brands,drawBrand} from '../src/ui/content.js';
+import {sigilSVG} from '../src/ui/meridian.js';
+document.querySelector('header').insertAdjacentHTML('afterbegin',sigilSVG);
+for(const b of brands){
+  const p=document.createElement('article');p.innerHTML='<canvas width="180" height="180"></canvas><small>'+String(b.id+1).padStart(2,'0')+' · '+b.sector+'</small><h2 style="color:'+b.color+'"></h2><p></p>';
+  p.querySelector('h2').textContent=b.name;p.querySelector('p').textContent=b.tagline;
+  drawBrand(p.querySelector('canvas').getContext('2d'),b,0,0,180);
+  document.querySelector('main').append(p);
+}
+</script></html>

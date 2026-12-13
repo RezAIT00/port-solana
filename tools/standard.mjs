@@ -1,0 +1,41 @@
+export const standard=[
+  "sky_lanes_dusk",
+  "core_approach",
+  "heritage_quarter_night",
+  "spires_skybridge",
+  "lumen_bay_night",
+  "orbital_port_launch",
+  "drone_murmuration",
+  "terraces_street",
+  "holo_market_night",
+  "maglev_spine",
+  "flying_car_closeup",
+  "android_closeup",
+  "citizen_closeup",
+  "enforcer_chase",
+  "bioluminescent_beach",
+  "ring_sky_night",
+  "storm_lattice",
+  "groves_pad"
+];
+// Existing district bookmarks remain available individually or via --shots legacy.
+export const legacy=[
+  "beach_drive",
+  "beach_sand",
+  "deco_neon_night",
+  "downtown_street",
+  "downtown_aerial",
+  "skyline_from_bay",
+  "marina",
+  "las_palmas_street",
+  "midtown_murals",
+  "port_cranes",
+  "suburb_street",
+  "highway",
+  "causeway_sunset",
+  "rain_street_night",
+  "car_closeup",
+  "character_closeup",
+  "crowd_sidewalk",
+  "traffic_intersection"
+];

@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Port Solana · Interface rehearsal</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;overflow:hidden}body{background:linear-gradient(#416480,#a9dde1 30%,#ffd093 53%,#558192 54%,#214950 80%,#0a2434)}#world{width:100vw;height:100vh;display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/examples/jsm/"}}</script>
+<canvas id="world"></canvas>
+<script type="module">
+import {createGame,controls} from '../src/core/game.js';
+import {generateLayout} from '../src/world/city/layout.js';
+import audio from '../src/audio/index.js';
+import ui from '../src/ui/index.js';
+const game=window.__GAME__=createGame();
+game.loading.progress=()=>{};
+game.city=generateLayout(1);
+game.state='title';
+game.debug.pose={position:game.camera.position.clone(),quaternion:game.camera.quaternion.clone()};
+game.player={position:{x:1090,y:2,z:0},heading:0,armor:62,health:82,wanted:3,money:3540,weapon:{id:'pistol',clip:12,ammo:48}};
+game.gameplay={missions:{markers:[{x:1069,z:65,kind:'mission',title:'Sunset run'}]},police:{cones:[{x:1104,z:-61,heading:-.7,angle:.45,range:53}]}};
+game.env={weather:'clear',setTime(h){game.time.hours=h},setWeather(w){game.env.weather=w}};
+await audio.init(game);await ui.init(game);
+let last=performance.now();
+function frame(t){
+ const dt=Math.min(.1,(t-last)*.001);last=t;controls(game,dt);
+ if(game.input.pressed('KeyF'))game.player.vehicle=game.player.vehicle?null:{position:game.player.position,speed:28,rpm:4800,gear:4,heading:0,engineRunning:true,type:'sports',controls:{throttle:.5}};
+ audio.update(dt,game);ui.lateUpdate(dt,game);game.input.endFrame();requestAnimationFrame(frame);
+}
+window.__READY__=true;requestAnimationFrame(frame);
+</script>
+<pre id="metrics" hidden></pre><div hidden id="engine-panel"></div><div id="faults"></div>

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Port Solana | Character study</title>
+<link rel="icon" href="data:,">
+<style>body{margin:0;overflow:hidden;background:#1b2127}canvas{width:100vw;height:100dvh;display:block}#faults{position:absolute;top:0;color:#fff}</style>
+<canvas id="world" aria-label="Thirteen residents of Port Solana"></canvas>
+<div hidden><div id="metrics"></div><div id="loadline"><i></i></div><div id="stage"></div><div id="percent"></div><div id="engine-panel"></div></div><div id="faults"></div>
+<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/examples/jsm/"}}</script>
+<script type="module">
+import * as T from 'three';
+import {accountDraws} from '../src/render/accounting.js';
+import {createGame} from '../src/core/game.js';
+import characters from '../src/characters/index.js';
+import env from '../src/env/index.js';
+import {animate} from '../src/characters/motion.js';
+import {strideFor} from '../src/characters/gait.js';
+const game=window.__GAME__=createGame(), {renderer,scene,camera,params}=game;
+const draws=accountDraws(game);draws.owner('characters');
+const stage=game.city={spawns:{player:{x:0,y:0,z:0,heading:0}},groundHeight:()=>0,isWater:()=>false};
+game.physics.addHeightField(()=>0,{minX:-400,minZ:-400,maxX:400,maxZ:400},{tag:'plaza'});
+if(!params.studio) await env.init(game);
+await characters.init(game);
+const floor=new T.Mesh(new T.PlaneGeometry(160,160),game.render.prepareMaterial(new T.MeshStandardMaterial({color:0xb7ac94,roughness:.87})));
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+const costumes=['polo','sundress','police','breton','shorts','tank','suit','hoodie','camp','skirt','construction','swim'];
+const sizes=[
+  {height:1.68,weight:.95,hair:'curly',muscle:.51,beard:'trim'},
+  {height:1.547,weight:.33,hair:'long'},
+  {height:1.896,weight:.56,muscle:.84,beard:'stubble'},
+  {height:1.698,weight:.94,hair:'braids'},
+  {height:2.028,weight:.26,hair:'fade',muscle:.66,beard:false},
+  {height:1.58,weight:.13,hair:'bun',bag:true},
+  {height:1.729,age:71,weight:.92,hair:'bald',beard:'trim',sunglasses:false},
+  {height:1.774,weight:.45,hair:'ponytail'},
+  {height:1.825,age:58,weight:.65,hair:'receding',beard:'full',bag:false,sunglasses:false},
+  {height:1.831,weight:.245,hair:'curly',bag:true},
+  {height:1.765,weight:.52,muscle:.93,beard:'full'},
+  {height:1.669,weight:.64,hair:'long',sunglasses:true}
+];
+const people=game.characters.peds, hero=game.player.character;
+for(let i=0;i<12;i++){
+ const c=game.characters.create({seed:70913+i,sex:i%2?'female':'male',age:23+i*3,outfit:costumes[i],...sizes[i],cut:i%8,role:i===2?'warden':i===10?'worker':'ped',lod:params.sidewalk?1:0});
+ c.position.set((i<6?i-6:i-5)*.872,0,.05);
+ c.heading=(i%3-1)*.26;
+ c.phase=i/12;
+}
+if(params.era){
+ for(const [i,variant] of ['service','companion'].entries()){
+   const c=game.characters.create({seed:i+731,sex:'female',role:'android',variant,lod:0});
+   c.position.set(7+i,0,.2);
+ }
+}
+game.state='playing';game.time.paused=true;
+const target=new T.Vector3();
+const look=(x,y,z,X,Y,Z,fov)=>{camera.fov=fov;camera.near=.025;camera.updateProjectionMatrix();camera.position.set(x,y,z);camera.lookAt(X,Y,Z);camera.updateMatrixWorld();game.uniforms.uCameraPos.value.copy(camera.position)};
+function frame(v='lineup') {
+ for (const c of people)c.object.visible=c===hero||v==='lineup';
+ if(v==='cafe')look(-2.69,1.14,1.49,0,.904,.07,37);
+ else if(v==='action')look(-1.24,1.31,2.93,0,.968,0,39);
+ else if(v==='metre')look(-.313,1.592,.991,0,1.536,.042,27);
+ else if(v==='face')look(-.182,1.59,.535,0,1.58,.048,36);
+ else if(v==='front')look(0,1.573,.543,0,1.57,.046,36);
+ else if(v==='back')look(.55,1.362,-1.46,0,1.224,0,42);
+ else if(v==='profile')look(.47,1.584,.21,0,1.57,0,38);
+ else if(v==='hands')look(-.68,.796,.39,-.26,.765,.015,33);
+ else if(v==='feet')look(-.37,.223,.618,0,.125,.043,34);
+ else if(v==='body')look(-.54,1.1,3.02,0,.88,0,37);
+ else if(v==='side')look(-3.18,.92,.23,0,.9,0,37);
+ else look(0,1.21,Math.max(7.5,10.9/camera.aspect*1.72),0,.939,0,32);
+}
+frame();
+await game.render.init();
+if(params.studio){
+ game.uniforms.uSunDir.value.set(-4,5,4).normalize();
+ game.uniforms.uSunColor.value.set(0xffe4cb).multiplyScalar(3.95);
+ scene.background=new T.Color(0x93a7b1);
+}
+const render=(dt=0)=>{
+ draws.reset();window.__STATS__.frames++;
+ if(game.env)env.update(dt,game);
+ game.before(dt);game.render.composer.render(dt);
+};
+const props=params.street?(await import('../src/gameplay/streetProps.js')).streetProps(game):null;
+window.show=(view,phase=0,speed=0)=>{
+ if(props)for(const obj of props.held)props.drop(obj);
+ hero.action='idle';hero.alive=true;
+ if(hero.display)hero.display.visible=false;
+ if(view==='pair'||view==='avatar'){
+   for(const p of people)p.object.visible=false;
+   const api=game.characters;
+   if(view==='pair'){
+     if(!api.robots.length){
+       api.createRobot({type:'service',position:[-.664,0,.322],heading:.35});
+       api.createRobot({type:'carrier',position:[.474,0,-.164],heading:-.51});
+     }
+     api.robots.forEach(p=>{p.object.visible=true;p.animate(.31,.146,1.1);});
+     api.avatar.hide();look(1.76,1.045,3.83,0,.59,0,31);
+   }else{
+     api.robots.forEach(p=>p.object.visible=false);
+     api.avatar.show([0,0,0],Infinity);game.uniforms.uMeridianAttention?.value.set(2,1,9);
+     api.avatar.animate(1.93);look(2,2.01,9,0,2.947,0,39);
+   }
+   render();return;
+ }
+ if(['android','companion','warden','mask','machine'].includes(view)){
+   const c=people[['warden','mask'].includes(view)?3:view==='companion'?14:13];
+   for(const p of people)p.object.visible=p===c;
+   c.heading=['warden','mask'].includes(view)?-.24:-.19;c.clock=.45;c.play(['warden','mask'].includes(view)?'wardenStance':'idle');
+   const X=c.position.x,Z=c.position.z,Y=1.617*c.scale;
+   if(view==='warden')look(X+.69,1.21,Z+3.92,X,1.144,Z+.03,37);
+   else if(view==='mask')look(X+.21,1.652*c.scale,Z+.935,X,1.624*c.scale,Z+.04,29);
+   else if(view==='machine')look(X+.069,Y+.036,Z+.389,X,Y+.028,Z+.093,31);
+   else look(X+.318,Y+.025,Z+.997,X,Y-.018,Z+.022,25);
+   animate(c,game,false);render();return;
+ }
+ if(view.startsWith('beard')){
+   const i=+(view.slice(5)||0);
+   const c=(window.portraits??=[])[i]??=game.characters.create({role:'ped',seed:[5348,374,962,1869,1244][i],sex:'male',
+     age:[46,53,39,67,32][i],height:1.829,weight:.43,hair:['short','receding','fade','receding','short'][i],
+     beard:['full','trim','full','full','stubble'][i],cut:1,idlePose:'relaxed',position:[0,0,0],heading:-.13});
+   for(const p of people)p.object.visible=p===c;
+   c.clock=.51;c.setLook([.26,1.673,1.5]);animate(c,game,false);
+   look(.461,1.682,1.502,0,1.665,.069,14.95);render();return;
+ }
+ if(view==='street20'||view==='stride'){
+   const group=window.models15??=Array.from({length:15},(_,i)=>game.characters.create({seed:6029+i*977,role:'ped',cut:i,sex:i%3?'female':'male',
+     age:[23,68,45,38,21,29,77,52,36,27,65,42,76,24,50][i],height:[1.87,1.72,1.58,1.971,1.66,1.728,1.64,1.775,1.52,1.846,1.88,1.605,1.79,1.71,1.93][i],
+     idlePose:['pocket','relaxed','lean','phone','fold','pocket','relaxed','relaxed','lean','relaxed','fold','pocket','relaxed','lean','phone'][i],
+     weight:[.61,.214,.71,.47,.19,.873,.25,.4,.77,.1,.57,.15,.996,.18,.44][i],dye:[4,8,10,1,5,9,13,3,2,12,7,6,11,15,14][i],lod:1}));
+   if(view==='stride'){
+     const c=group[+(params.garment||6)];
+     for(const p of people)p.object.visible=p===c;
+     c.rig.mesh.geometry=c.fineGeometry;
+     c.position.set(0,0,0);c.heading=0;c.walk=1;c.run=1;c.stride=2.15;c.speed=5.7;
+     if(c.lastPhase!==phase){
+       const before=phase===0?48:6;
+       for(let i=before;i>0;i--){
+         c.phase=(1+phase-i/48)%1;c.clock+=c.stride/(48*c.speed);
+         animate(c,game,false);
+       }
+       c.lastPhase=phase;
+     }
+     c.phase=phase;
+     animate(c,game,false);look(-2.98,.95,.49,0,.968,0,42);render();return;
+   }
+   for(const c of people)c.object.visible=group.includes(c);
+   for(const [i,c] of group.entries()){
+     c.position.set((i-7)*.93,0,.09*Math.cos(i*2));c.heading=(i%3-1)*.28;
+     c.clock=.36+i*1.79;animate(c,game,false);
+   }
+   look(0,1.3,20,0,1.03,0,16.42);render();return;
+ }
+ if(view==='fashion'){
+   const group=[hero,people[2],people[9],people[4],people[11],people[6]];
+   for(const p of people)p.object.visible=group.includes(p);
+   for(const [i,c] of group.entries()){
+     c.position.set((i-2.5)*.925,0,.11*Math.cos(i*2));c.heading=(i%3-1)*.23;
+     c.clock=.36+i*1.79;c.idlePose=['relaxed','lean','pocket','phone','relaxed','fold'][i];
+     animate(c,game,false);
+   }
+   look(.13,1.27,5.98,0,1.035,0,23);render();return;
+ }
+ if(view==='verbs'){
+   hero.play(['meditate','arSwipe','holoCall','boardFlyer','dance','dance','meditate','arSwipe'][Math.round(phase*8)]);
+   hero.timer=.56;hero.clock=.376+phase;frame('action');game.characters.callDisplay(hero);animate(hero,game);render();return;
+ }
+ if(view==='palm'){
+   frame('hands');hero.walk=0;hero.run=0;hero.clock=.27;
+   hero.action='wave';animate(hero,game);
+   const hand=hero.rig.map['hand-1'];
+   hand.getWorldPosition(target);
+   look(target.x-.36,target.y+.066,target.z+.25,target.x,target.y+.068,target.z,32);
+   render();return;
+ }
+ if(view==='hair'){
+   const i=[1,3,5,7,9,10,2,5][Math.round(phase*8)];
+   const c=people[i];
+   frame('side');hero.object.visible=false;c.object.visible=true;
+   const rear=phase>=.75,orientation=c.heading+(rear?3.12:.42),d=.74;
+   const y=1.61*c.scale;
+   look(c.position.x+d*Math.sin(orientation),y+.036,c.position.z+d*Math.cos(orientation),c.position.x,y,c.position.z,38);
+   animate(c,game);render();return;
+ }
+ if(view==='street'){
+   const i=Math.round(phase*8),a=['film','cycle','skate','push','cower','crouch','cycle','film'][i];
+   const prop={film:'phone',cycle:'cycle',skate:'board',push:'dolly'}[a];
+   hero.play(a);hero.clock=.49+phase;hero.speed=3;hero.phase=phase;hero.walk=hero.run=0;
+   frame('action');look(i>4?2.9:-2.16,1.28,i>4?.71:2.15,0,.85,.075,40);
+   if(prop&&props){
+     const p=props.take(prop,hero.object);
+     if(a==='film')p.position.set(0,1.52,.381);
+     if(a==='push')p.position.z=.68;
+     if(a==='cycle')for(const z of [-.379,.697])props.take('wheel',hero.object).position.set(0,.35,z);
+   }
+   animate(hero,game);render();return;
+ }
+ if(view==='dress'){
+   const c=people[2];
+   frame('side');hero.object.visible=false;c.object.visible=true;
+   c.walk=1;c.run=0;c.clock=.27;c.stride=1.43;c.phase=phase;
+   look(c.position.x+(phase<.5?-1.82:-.46),1,phase<.5?2.4:3.07,c.position.x,.927,0,39);
+   animate(c,game);render();return;
+ }
+ if(view==='cafe'){
+   hero.play(['sit','crouch','hit','idle','sit','crouch','hit','idle'][Math.round(phase*8)]);hero.timer=phase<.5?.16:.28;
+ }
+ if(view==='actions'){
+   hero.combo=0;
+   hero.play(['wave','hands_up','talkPhone','cower','sit','punch','reload','aim'][Math.round(phase*8)]);hero.timer=.22;
+   view='action';
+ }
+ frame(view); hero.walk=+(speed>0); hero.run=T.MathUtils.smoothstep(speed,1.65,3.45);hero.phase=phase;
+ hero.clock=.27;hero.stride=strideFor(speed);
+ if(view==='lineup')for(const c of people)if(c!==hero)animate(c,game);
+ animate(hero,game);render();
+};
+const ortho=new T.OrthographicCamera();
+window.faceLab=(view,which=0,yaw=0)=>{
+ const c=people[which],r=c.rig.map,zoom=view==='ear'?89:view==='knot'?220:view==='hair'?168:view==='eye'?96:view==='faces'?290:353;
+ for(const p of people)p.object.visible=p===c;
+ floor.visible=false; c.heading=0;c.clock=.27;animate(c,game,false);
+ for(const joint of ['hips','spine','chest','neck','head'])r[joint].quaternion.identity();
+ r.hips.position.copy(c.rig.bind.hips);r.lids.scale.y=1;
+ const point=([x,y,z])=>r.head.localToWorld(new T.Vector3(x*.001,y*.001-1.565,z*.001-.012));
+ const center=point(view==='ear'?[72,1643,1]:view==='knot'?[0,1746,-65]:view==='hair'?[0,1732,48]:view==='eye'?[27,1657,90]:[0,1666,2]);
+ const d=.001*zoom*c.scale*.5;
+ ortho.top=d;ortho.bottom=-d;ortho.left=-d*camera.aspect;ortho.right=d*camera.aspect;
+ ortho.near=.01;ortho.far=1800;ortho.updateProjectionMatrix();
+ const elevation=view==='hair'?.44:0;
+ ortho.position.copy(center).add(new T.Vector3(Math.sin(yaw),elevation,Math.cos(yaw)).normalize().multiplyScalar(1.25));
+ ortho.lookAt(center);ortho.updateMatrixWorld();
+ camera.position.copy(ortho.position);camera.quaternion.copy(ortho.quaternion);
+ camera.projectionMatrix.copy(ortho.projectionMatrix);camera.projectionMatrixInverse.copy(ortho.projectionMatrixInverse);
+ camera.updateMatrixWorld();game.uniforms.uCameraPos.value.copy(camera.position);
+ if(game.env)env.update(0,game);game.before(0);renderer.render(scene,ortho);
+ const points={};
+ for(const [name,p] of Object.entries(c.body.landmarks)){
+   const q=point(p).project(ortho);
+   points[name]={px:[.5+.5*q.x,.5-.5*q.y],mm:p.map(n=>n*c.scale)};
+ }
+ return points;
+};
+if(params.review){window.characterStudy={render,look};window.show('lineup');}
+else {
+ let prev=performance.now(),mode='lineup';
+ addEventListener('keydown',e=>{mode=({KeyZ:'lineup',KeyX:'body',KeyB:'face',KeyN:'hands',KeyJ:'feet',KeyG:'play'})[e.code]||mode;});
+ function loop(now){
+  const dt=Math.min(.07,(now-prev)/1000);prev=now;
+  if(mode==='play'){hero.object.visible=true;characters.update(dt,game);characters.lateUpdate(dt,game);}
+  else{
+   frame(mode);
+   for(const [i,c] of people.entries()){
+    c.clock+=dt;
+    if(i%4===1){c.walk=.92;c.phase=(c.phase+dt*.955)%1;}
+    if(i===4)c.play('talkPhone');
+    if(i===11)c.action='wave';
+    animate(c,game);
+   }
+  }
+  render(dt);game.input.endFrame();requestAnimationFrame(loop);
+ }
+ loop(prev);
+}
+window.__READY__=true;
+</script></html>

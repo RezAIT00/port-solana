@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><title>Port Solana · Surface library</title>
+<link rel="icon" href="data:,">
+<style>
+html,body{margin:0;height:100%;background:#131f26;color:#eee2c8;font:13px system-ui,sans-serif}
+body{display:grid;grid-template-rows:auto 1fr}
+nav{display:flex;gap:6px;align-items:center;padding:12px;flex-wrap:wrap}
+strong{font-weight:500;margin-right:20px;letter-spacing:1px}
+button,select{color:inherit;background:#293941;border:none;padding:6px 10px;border-radius:2px;cursor:pointer}
+button[aria-current=true]{background:#9dd8c2;color:#17271f}
+iframe{display:block;border:none;width:100%;height:100%}
+output{margin-left:auto}
+</style></head>
+<body><nav><strong>PORT SOLANA &nbsp; / &nbsp; SURFACES</strong>
+<select aria-label="Lighting"><option value="">Shot light</option><option value="12.5">Midday</option><option value="17.8">Golden hour</option><option value="22">Night</option></select>
+<output></output></nav><iframe title="Live showroom"></iframe>
+<script>
+const nav=document.querySelector('nav'),time=nav.querySelector('select'),frame=document.querySelector('iframe'),stats=document.querySelector('output');
+const views='gallery night asphalt line paving rain detail stucco blocks tiles windows suites facade paint marks'.split(' ');
+for(const v of views){
+  const b=document.createElement('button');b.textContent=v;b.onclick=()=>{location.hash=v};nav.insertBefore(b,time);
+}
+function show(){
+  const v=views.includes(location.hash.slice(1))?location.hash.slice(1):'gallery';
+  for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.textContent===v);
+  frame.src='../index.html?bench=1&only=materials,env&shot=materials_'+v+(time.value?'&time='+time.value:'');
+  stats.textContent='Baking…';
+}
+time.onchange=window.onhashchange=show;show();
+setInterval(()=>{
+  const g=frame.contentWindow.__GAME__,s=g?.materials?.stats;
+  if(s)stats.textContent=Math.round(s.bakeMs)+' ms  ·  '+(s.textureBytes/1048576).toFixed(0)+' MiB';
+},500);
+</script></body></html>

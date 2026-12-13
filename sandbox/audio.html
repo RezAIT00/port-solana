@@ -1,0 +1,202 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Port Solana · Sound check</title>
+<style>
+body{margin:6vw;background:#11252f;color:#f9efdf;font:17px/1.55 "Segoe UI",sans-serif}h1{font:italic 54px Georgia;margin:0 0 28px}h2,header{font-size:14px;text-transform:uppercase;letter-spacing:.17em;color:#7ae3d1;margin:36px 0 12px}
+button{cursor:pointer;padding:.65em 1em;border:1px solid #546870;border-radius:4px;font:inherit;color:inherit;background:#20343c;margin:4px 8px 4px 0}button:hover,button:focus-visible{border-color:#67ffdb;color:#67ffdb}button.active{background:#a6fbe2;color:#0a242c}p{color:#acc5cb}output{margin-left:16px}
+</style>
+<header>Port Solana</header><h1>Sound check</h1>
+<button id="stop">Silence</button><output>Standby</output><main></main>
+<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js"}}</script>
+<script type="module">
+import {mixer} from '../src/audio/dsp.js';
+import {sampler} from '../src/audio/instruments.js';
+import {stations,channel,tuner,barPlan} from '../src/audio/radio.js';
+const main=document.querySelector('main');
+import {effects,noiseBank,groups} from '../src/audio/effects.js';
+import {motors} from '../src/audio/motor.js';
+import {ambience,space} from '../src/audio/ambience.js';
+let ctx,buses,radio,rack,activeEngine;
+function makeRack(c,b) {
+  const noise=noiseBank(c),cue=effects(c,noise),motor=motors(c,noise,cue);
+  const bed=ambience(c,b.ambience,noise,cue),room=space(c,b.sfx);
+  const out=c.createGain();out.connect(b.sfx);out.connect(room.wet);
+  return {noise,cue,motor,bed,room,out};
+}
+function drive(engine,t,offset=0) {
+  const sec=t-offset,part=sec%3.4;
+  const accel=sec<10.2;
+  engine.update({speed:Math.min(31,sec*3),gear:Math.min(4,1+Math.floor(sec/3.4)),
+    rpm:accel?1050+part*1600:Math.max(760,5040-(sec-10.2)*1160),
+    controls:{throttle:accel&&part<3.2?.88:.07,horn:sec>6&&sec<6.37},
+    slip:sec>9&&sec<10?.87:0,lights:{siren:false}},t);
+}
+function stop() {
+  if(ctx){activeEngine?.stop();activeEngine=null;radio.dispose();ctx.close();ctx=null}
+  main.querySelector('.active')?.classList.remove('active');
+  document.querySelector('output').textContent='Standby';
+}
+document.getElementById('stop').onclick=stop;
+function section(label,entries,fn) {
+  const h=document.createElement('h2');h.textContent=label;main.append(h);
+  entries.forEach((name,i)=>{
+    const btn=document.createElement('button');btn.textContent=name;main.append(btn);
+    btn.onclick=()=>{
+      if(!ctx){ctx=new AudioContext();buses=mixer(ctx);radio=tuner(ctx,buses.music);rack=makeRack(ctx,buses);rack.room.select("street")}
+      ctx.resume();
+      main.querySelector('.active')?.classList.remove('active');btn.classList.add('active');
+      document.querySelector('output').textContent=name;
+      fn(i,name);
+    };
+  });
+}
+section('Airwaves',stations.map(s=>s.frequency+' '+s.name).concat('Radio off'),i=>{radio.tune(i);radio.listen(true)});
+for(const [title,names] of Object.entries(groups))section(title,names,(_,name)=>rack.cue(title==='Interface'?buses.ui:rack.out,name));
+section('Engine tests',['sedan','compact','muscle','sports','bus','motorbike','boat_speed','helicopter'],(_,name)=>{
+  activeEngine?.stop();
+  const start=ctx.currentTime;
+  const engine=activeEngine=rack.motor(rack.out,name);
+  function run(){
+    if(activeEngine!==engine)return;
+    drive(engine,ctx.currentTime,start);
+    if(ctx.currentTime-start<15)setTimeout(run,33);else{engine.stop();activeEngine=null}
+  }
+  run();
+});
+section('Locations',['beach','street','tunnel','interior','storm','night'],(_,name)=>{
+  const room=name==='storm'||name==='night'?'street':name;
+  rack.room.select(room);
+  rack.bed.update({coast:+(name==='beach'),water:+(name==='beach'),night:+(name==='night'),crowd:+(name==='street'),rain:+(name==='storm'),inside:name==='interior'},ctx.currentTime);
+  rack.cue(rack.out,name==='storm'?'thunder':name==='night'?'frog':'door_close');
+});
+function scenePrint(c,b,scene,duration) {
+  const {cue,motor,bed,room,out}=makeRack(c,b);
+  const play=(name,t,pitch=1)=>cue(out,name,t,pitch);
+  room.select(scene==='coast'?'beach':scene==='tunnel'?'tunnel':scene==='drive'?'interior':'street');
+  if(scene==='drive'||scene==='engines'||scene==='tunnel') {
+    const kinds=scene==='engines'?['muscle','bus','motorbike','boat_speed']:['sports'];
+    kinds.forEach((kind,i)=>{
+      const start=i*duration/kinds.length,end=(i+1)*duration/kinds.length;
+      const engine=motor(out,kind,true,start);
+      for(let t=start;t<end;t+=.033)drive(engine,t,start);
+      engine.stop(end);
+    });
+    if(scene==='drive') {
+      const radio=channel(c,b.music,0);
+      for(let step=0;step*radio.step<duration;step++)radio.schedule(16*16+step,.02+step*radio.step);
+    }
+  } else if(scene==='effects') {
+    const list=['step_sand','footstep','step_grass','door_open','door_close','horn','collision','glass','punch','pistol','smg','rifle','shotgun','impact_metal','explosion','success'];
+    list.forEach((name,i)=>play(name,.12+i*duration/list.length));
+  } else if(scene==='police') {
+    play('siren',.22);play('yelp',3.63);play('hi_lo',7.08);play('skid',10.4);play('collision',11.2);
+  } else {
+    for(let t=0;t<duration;t+=.2)bed.update({
+      coast:+(scene==='coast'),water:scene==='storm'?.25:.9,night:+(scene==='storm'),rain:scene==='storm'?.91:0,
+      city:scene==='coast'?.26:1,crowd:.35,windSpeed:scene==='storm'?10:3
+    },t);
+    if(scene==='storm'){play('thunder',2.1);play('thunder',10.4,.82)}
+  }
+}
+// A dry straight, with the production tyres, transmission and drivetrain.
+async function trackTest(scene) {
+  const [{fleet},{createVehicle},{simulate}]=await Promise.all([
+    import('../src/vehicles/fleet.js'),import('../src/vehicles/vehicle.js'),import('../src/vehicles/dynamics.js')
+  ]);
+  const game={rng:()=>()=>.54,uniforms:{uNight:{value:0},uWetness:{value:0}},physics:{groundAt:()=>({y:1.8})}};
+  const v=createVehicle(game,fleet[scene],{position:[0,1.8,0]},1);
+  const trace=[],shifts=[];
+  let peak=0,terminal=0,stop=0,prev=1;
+  for(let i=0;i<90*60;i++){
+    const t=i/60,throttle=terminal&&t>terminal+1.25?0:Math.max(0,Math.min(1,(t-1.5)/.37));
+    const brake=terminal&&t>terminal+1.98?Math.min(.94,(t-terminal-1.98)*3.25):0;
+    Object.assign(v.controls,{throttle,brake});
+    simulate(game,v,1/60);
+    if(v.gear!==prev)shifts.push({t,to:v.gear});
+    prev=v.gear;
+    peak=Math.max(v.speed,peak);
+    trace.push({t,gear:v.gear,speed:v.speed,rpm:v.rpm,controls:{throttle,brake},
+      slip:Math.max(0,...v.wheels.map(w=>w.grounded?w.slip:0))});
+    if(!terminal&&v.speed>v.spec.vmax*.72 && v.speed-trace[i-60].speed<.03)terminal=t;
+    if(!stop&&brake>0&&v.speed<.04)stop=t;
+    if(stop&&t>stop+1.8)break;
+  }
+  if(!stop)throw Error('No complete pass for '+scene+' at '+peak+' m/s');
+  return {trace,stats:{peak,terminal,lift:terminal+1.25,brake:terminal+1.98,stop,shifts,
+    speedLimit:v.spec.vmax,rows:trace.filter((v,i)=>i%6===0).map(v=>[+v.t.toFixed(2),+v.speed.toFixed(2),Math.round(v.rpm),v.gear])}};
+}
+window.printAudio=async({index,duration=16,startBar=12,scene,fullSpeed=false})=>{
+  const test=fullSpeed?await trackTest(scene):null;
+  if(test)duration=test.trace.length/60;
+  const rate=44100, c=new OfflineAudioContext(2,Math.ceil(rate*duration),rate),bus=mixer(c);
+  let render,score;
+  if(test){
+    const {motor}=makeRack(c,bus);
+    const engine=motor(bus.sfx,scene,true,0);
+    // Same update stream as a player vehicle, released in short windows.
+    let i=0;
+    for(let edge=2;edge<duration+2;edge+=2){
+      while(i<test.trace.length&&test.trace[i].t<edge+.07){
+        const v=test.trace[i++];engine.update(v,v.t);
+      }
+      const suspended=edge<duration?c.suspend(edge):null;
+      if(!suspended)engine.stop(duration);
+      if(!render)render=c.startRendering();else await c.resume();
+      if(suspended)await suspended;
+    }
+  }
+  else if(index>=4)scenePrint(c,bus,scene,duration);
+  else{
+    const play=sampler(c);
+    score={bpm:stations[index].bpm,bars:[]};
+    let bar,step=0;
+    const track=channel(c,bus.music,index,(bus,t,id,vol,n,d,...rest)=>{
+      bar?.notes.push([step%16,id,d>0?Math.round(n):0]);
+      return play(bus,t,id,vol,n,d,...rest);
+    });
+    if(startBar)track.identify(startBar*16,.03);
+    // Limit the active node count during long prints, keeping the filter
+    // state, tempo clock and delay tails continuous across render windows.
+    for(let edge=3;edge<duration+3;edge+=3){
+      while(step*track.step<Math.min(edge+.08,duration)){
+        if(step%16===0){
+          bar={...barPlan(index,startBar+step/16),t:.03+step*track.step,notes:[]};
+          score.bars.push(bar);
+        }
+        track.schedule(startBar*16+step,.03+step*track.step);step++;
+      }
+      const suspended=edge<duration?c.suspend(edge):null;
+      if(!render)render=c.startRendering();else await c.resume();
+      if(suspended)await suspended;
+    }
+  }
+  const mix=await (render||c.startRendering());
+  return {...packAudio(mix),score,test:test?.stats};
+};
+window.packAudio=function packAudio(mix){
+  const rate=mix.sampleRate,length=mix.length;
+  const l=mix.getChannelData(0),r=mix.getChannelData(1);
+  const samples=new Int16Array(length*2);
+  let peak=0,energy=0,clip=0;
+  for(let i=0;i<length;i++) {
+    const f=Math.min(1,(length-i)/(.45*rate));
+    const a=l[i]*f,b=r[i]*f;
+    samples[2*i]=Math.round(Math.max(-1,Math.min(a,1))*32767);samples[2*i+1]=Math.round(Math.max(-1,Math.min(b,1))*32767);
+    peak=Math.max(peak,Math.abs(a),Math.abs(b));energy+=a*a+b*b;
+    if(Math.abs(a)>=1||Math.abs(b)>=1)clip++;
+  }
+  const bytes=new Uint8Array(samples.buffer);
+  window.saveWav=(file)=>{
+    const h=new ArrayBuffer(44),d=new DataView(h);
+    const str=(s,i)=>new Uint8Array(h).set(new TextEncoder().encode(s),i);
+    str('RIFF',0);d.setUint32(4,bytes.length+36,true);str('WAVEfmt ',8);
+    d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,2,true);
+    d.setUint32(24,rate,true);d.setUint32(28,rate*4,true);d.setUint16(32,4,true);d.setUint16(34,16,true);
+    str('data',36);d.setUint32(40,bytes.length,true);
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([h,bytes],{type:'audio/wav'}));
+    a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  };
+  window.chunk=i=>btoa(String.fromCharCode(...bytes.subarray(i,i+49152)));
+  return {size:bytes.length,peak:20*Math.log10(peak),rms:10*Math.log10(energy/(2*length)),clip};
+};
+</script>
